@@ -2,21 +2,7 @@ import mysql from "promise-mysql";
 import { Transform } from "stream";
 import fs from "fs";
 
-const con = await mysql.createConnection({
-    database: "Biblioteca",
-    host: "localhost",
-    user: "root",
-    password: "password",
-});
-
-const sql = "select * from livro";
-const result = con.queryStream(sql);
-
-const booksSql = [];
-const authorsSql = new Map(); // usar Map para evitar autores duplicados
-const authorsBooksSql = [];
-
-function handleRows(row) {
+function handleBooksRows(row) {
     const book = {
         id: crypto.randomUUID(),
         title: clearTabs(row.titulo),
@@ -50,6 +36,24 @@ function createInsertBookSql(book, table) {
     return `INSERT INTO ${table} (id, title) VALUES (${book.id}, ${book.title});`;
 }
 
+function createInsertClassRoom(classRoom, table) {
+    if (!classRoom.name || !classRoom.id || !table) return;
+    return `INSERT INTO ${table} (id, name) VALUES (${classRoom.id}, ${classRoom.title});`;
+}
+
+function createInsertStudent(classRoom, table) {
+    if (
+        !student.id ||
+        !student.classRoomId ||
+        !student.name ||
+        !student.enrollmentNumber ||
+        !table
+    )
+        return;
+
+    return `INSERT INTO ${table} (id, name, enrollment_number, class_room_id) VALUES (${student.id}, ${student.name}, ${student.enrollmentNumber}, ${student.classRoomId});`;
+}
+
 function createInsertAuthorSql(author, table) {
     if (!author.id || !author.name || !table) return;
     return `INSERT INTO ${table} (id, name) VALUES (${author.id}, ${author.name});`;
@@ -60,14 +64,6 @@ function createInsertAuthorsBooksSql(relation, table) {
         return;
     return `INSERT INTO ${table} (id, bookId, authorId) VALUES (${relation.id}, ${relation.bookId}, ${relation.authorId});`;
 }
-
-const myTransformStream = new Transform({
-    objectMode: true,
-    transform(chunk, _encoding, callback) {
-        handleRows(chunk);
-        callback();
-    },
-});
 
 function createAuthorsBooksRelation(book, authors) {
     return authors.map((author) => ({
@@ -100,9 +96,33 @@ function clearTabs(str) {
     return str.replace(/\\t/gi).trim();
 }
 
-result
+const booksTransformStream = new Transform({
+    objectMode: true,
+    transform(chunk, _encoding, callback) {
+        handleBooksRows(chunk);
+        callback();
+    },
+});
+
+const con = await mysql.createConnection({
+    database: "Biblioteca",
+    host: "localhost",
+    user: "root",
+    password: "password",
+});
+
+const booksSelectResult = con.queryStream("select * from livro");
+
+const studentsSelectResult = con.queryStream("select * from aluno");
+
+const booksSql = [];
+const authorsSql = new Map();
+const authorsBooksSql = [];
+const classesMap = new Map();
+
+booksSelectResult
     .stream()
-    .pipe(myTransformStream)
+    .pipe(booksTransformStream)
     .on("finish", () => {
         fs.writeFileSync("sql/books.sql", booksSql.join("\n"));
         fs.writeFileSync(
